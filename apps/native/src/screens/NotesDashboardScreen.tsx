@@ -1,236 +1,87 @@
-import React, { useState } from "react";
-import {
-  StyleSheet,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  Image,
-  FlatList,
-  Dimensions,
-} from "react-native";
-import { Feather, AntDesign } from "@expo/vector-icons";
-import { RFValue } from "react-native-responsive-fontsize";
-import { useUser } from "@clerk/clerk-expo";
+import React, { useEffect, useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput } from "react-native";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@packages/backend/convex/_generated/api";
-import { type Doc } from "@packages/backend/convex/_generated/dataModel";
-import { useQuery } from "convex/react";
-import { type Href, useRouter } from "expo-router";
 
-const NotesDashboardScreen = () => {
-  const router = useRouter();
-  const user = useUser();
-  const imageUrl = user?.user?.imageUrl;
-  const firstName = user?.user?.firstName;
-
-  const allNotes = useQuery(api.notes.getNotes);
-  const [search, setSearch] = useState("");
-
-  const finalNotes =
-    search && allNotes
-      ? allNotes.filter(
-          (note) =>
-            note.title.toLowerCase().includes(search.toLowerCase()) ||
-            note.content.toLowerCase().includes(search.toLowerCase()),
-        )
-      : (allNotes ?? []);
-
-  const renderItem = ({ item }: { item: Doc<"notes"> }) => (
-    <TouchableOpacity
-      onPress={() => {
-        router.push(`/notes/${item._id}` as Href);
-      }}
-      activeOpacity={0.5}
-      style={styles.noteItem}
-    >
-      <Text style={styles.noteText}>{item.title}</Text>
-    </TouchableOpacity>
-  );
-
-  return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Image
-          source={require("../assets/icons/logo2small.png")} // Replace with your logo image file
-          style={styles.logo}
-        />
-      </View>
-
-      <View style={styles.yourNotesContainer}>
-        {/* @ts-ignore, for css purposes */}
-        <Image style={styles.avatarSmall} />
-        <Text style={styles.title}>Your Notes</Text>
-        {imageUrl ? (
-          <Image style={styles.avatarSmall} source={{ uri: imageUrl }} />
-        ) : (
-          <Text>{firstName ? firstName : ""}</Text>
-        )}
-      </View>
-      <View style={styles.searchContainer}>
-        <Feather
-          name="search"
-          size={20}
-          color="grey"
-          style={styles.searchIcon}
-        />
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search"
-          style={styles.searchInput}
-        />
-      </View>
-      {!finalNotes || finalNotes.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyStateText}>
-            Create your first note to{"\n"}get started
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          data={finalNotes}
-          renderItem={renderItem}
-          keyExtractor={(item) => item._id}
-          style={styles.notesList}
-          contentContainerStyle={{
-            marginTop: 19,
-            borderTopWidth: 0.5,
-            borderTopColor: "rgba(0, 0, 0, 0.59)",
-          }}
-        />
-      )}
-
-      <TouchableOpacity
-        onPress={() => {
-          router.push("/notes/new");
-        }}
-        style={styles.newNoteButton}
-      >
-        <AntDesign name="plus-circle" size={20} color="#fff" />
-        <Text style={styles.newNoteButtonText}>Create a New Note</Text>
-      </TouchableOpacity>
-    </View>
-  );
+const formatDuration = (seconds: number | null) => {
+  if (!seconds) return "--";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  return `${h}h ${m}m ${s}s`;
 };
 
+export default function NotesDashboardScreen() {
+  const [goalMarathonDate, setGoalMarathonDate] = useState("");
+  const [weeklyMileage, setWeeklyMileage] = useState("");
+  const [raceDistance, setRaceDistance] = useState("");
+  const [raceTime, setRaceTime] = useState("");
+
+  const marathonApi = (api as any).marathon;
+  const upsertOnboarding = useMutation(marathonApi.upsertOnboarding);
+    const saveStravaActivities = useMutation(marathonApi.saveStravaActivities);
+    const dashboard = useQuery(marathonApi.dashboard);
+
+  useEffect(() => {
+    // TODO: replace with true Strava API ingestion using Clerk token exchange.
+    void saveStravaActivities({
+      syncMode: "initial_56_days",
+      activities: [
+        { stravaActivityId: "a1", name: "Long run", startDate: new Date().toISOString(), distanceMeters: 30000, movingTimeSeconds: 9300 },
+        { stravaActivityId: "a2", name: "Tempo", startDate: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), distanceMeters: 12000, movingTimeSeconds: 2900 },
+      ],
+    });
+  }, [saveStravaActivities]);
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={{ padding: 20, gap: 16 }}>
+      <Text style={styles.title}>Marathon Time Prediction</Text>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Onboarding Questionnaire</Text>
+        <TextInput placeholder="Goal marathon date (YYYY-MM-DD)" value={goalMarathonDate} onChangeText={setGoalMarathonDate} style={styles.input} />
+        <TextInput placeholder="Current weekly mileage (km)" value={weeklyMileage} onChangeText={setWeeklyMileage} style={styles.input} keyboardType="numeric" />
+        <TextInput placeholder="Best recent race distance (km)" value={raceDistance} onChangeText={setRaceDistance} style={styles.input} keyboardType="numeric" />
+        <TextInput placeholder="Best recent race time (seconds)" value={raceTime} onChangeText={setRaceTime} style={styles.input} keyboardType="numeric" />
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() =>
+            upsertOnboarding({
+              goalMarathonDate,
+              currentWeeklyMileage: Number(weeklyMileage) || undefined,
+              bestRecentRaceDistanceKm: Number(raceDistance) || undefined,
+              bestRecentRaceTimeSeconds: Number(raceTime) || undefined,
+            })
+          }
+        >
+          <Text style={styles.buttonText}>Save onboarding</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Prediction</Text>
+        <Text>Current-day Tanda prediction: {formatDuration(dashboard?.todayPredictionSeconds ?? null)}</Text>
+        <Text>Historic near-marathon efforts: {dashboard?.historicalPrediction.length ?? 0}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Last 9 Weeks Totals</Text>
+        {(dashboard?.weeklyTotals ?? []).map((w: any) => (
+          <Text key={w.weekStart}>
+            {w.weekStart.slice(0, 10)} — {w.distanceKm.toFixed(1)} km @ {w.averagePaceSecondsPerKm.toFixed(0)} sec/km
+          </Text>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "white",
-  },
-  header: {
-    backgroundColor: "#0D87E1",
-    height: 67,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logo: {
-    width: 46,
-    height: 46,
-    borderRadius: 20,
-    resizeMode: "contain",
-  },
-  title: {
-    fontSize: RFValue(17.5),
-    fontFamily: "MMedium",
-    alignSelf: "center",
-  },
-  yourNotesContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 13,
-    marginTop: 19,
-  },
-  avatarSmall: {
-    width: 28,
-    height: 28,
-    borderRadius: 10,
-  },
-  searchContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "grey",
-    borderRadius: 10,
-    padding: 10,
-    marginHorizontal: 15,
-    marginTop: 30,
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: RFValue(15),
-    fontFamily: "MRegular",
-    color: "#2D2D2D",
-  },
-  notesList: {
-    flex: 1,
-  },
-  noteItem: {
-    padding: 20,
-    borderBottomWidth: 0.5,
-    borderBottomColor: "rgba(0, 0, 0, 0.59)",
-
-    backgroundColor: "#F9FAFB",
-  },
-  noteText: {
-    fontSize: 16,
-    fontFamily: "MLight",
-    color: "#2D2D2D",
-  },
-
-  newNoteButton: {
-    flexDirection: "row",
-    backgroundColor: "#0D87E1",
-    borderRadius: 7,
-    width: Dimensions.get("window").width / 1.6,
-    alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 44,
-    position: "absolute",
-    bottom: 35,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 3,
-    },
-    shadowOpacity: 0.27,
-    shadowRadius: 4.65,
-
-    elevation: 6,
-  },
-  newNoteButtonText: {
-    color: "white",
-    fontSize: RFValue(15),
-    fontFamily: "MMedium",
-    marginLeft: 10,
-  },
-  switchContainer: {
-    position: "absolute",
-    top: 20,
-    right: 20,
-  },
-  emptyStateText: {
-    textAlign: "center",
-    alignSelf: "center",
-    fontSize: RFValue(15),
-    color: "grey",
-    fontFamily: "MLight",
-  },
-  emptyState: {
-    width: "100%",
-    height: "35%",
-    marginTop: 19,
-    backgroundColor: "#F9FAFB",
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 0.5,
-    borderColor: "rgba(0, 0, 0, 0.59)",
-  },
+  container: { flex: 1, backgroundColor: "#f9fafb" },
+  title: { fontSize: 24, fontWeight: "700" },
+  card: { backgroundColor: "white", borderRadius: 12, padding: 14, gap: 10 },
+  cardTitle: { fontSize: 18, fontWeight: "600" },
+  input: { borderWidth: 1, borderColor: "#d1d5db", borderRadius: 8, padding: 10 },
+  button: { backgroundColor: "#2563eb", borderRadius: 8, padding: 12 },
+  buttonText: { color: "white", textAlign: "center", fontWeight: "600" },
 });
-
-export default NotesDashboardScreen;
